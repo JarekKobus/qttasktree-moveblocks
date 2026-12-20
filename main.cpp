@@ -11,7 +11,7 @@
 using namespace QtTaskTree;
 using namespace std::chrono_literals;
 
-struct AnimationAdapter
+struct PropertyAnimationTaskAdapter
 {
     void operator()(QPropertyAnimation *anim, QTaskInterface *iface) const
     {
@@ -22,7 +22,7 @@ struct AnimationAdapter
     }
 };
 
-using QPropertyAnimationTask = QCustomTask<QPropertyAnimation, AnimationAdapter>;
+using PropertyAnimationTask = QCustomTask<QPropertyAnimation, PropertyAnimationTaskAdapter>;
 
 class BlockItem : public QGraphicsObject
 {
@@ -35,21 +35,11 @@ public:
     }
 };
 
-static ExecutableItem moveWithDelay(QObject *target, const Storage<int> &lastState,
-                                    const QList<std::array<QPointF, 4>> &states,
-                                    int blockIdx, std::chrono::milliseconds delay)
+struct BlockSpec
 {
-    return Group {
-        timeoutTask(delay, DoneResult::Success),
-        QPropertyAnimationTask([target, lastState, states, blockIdx](QPropertyAnimation &anim) {
-            anim.setTargetObject(target);
-            anim.setPropertyName("pos");
-            anim.setEndValue(states[*lastState][blockIdx]);
-            anim.setDuration(1000);
-            anim.setEasingCurve(QEasingCurve::OutElastic);
-        })
-    };
-}
+    BlockItem *block;
+    std::chrono::milliseconds delay;
+};
 
 int main(int argc, char *argv[])
 {
@@ -80,22 +70,43 @@ int main(int argc, char *argv[])
 
     Storage<int> lastState;
 
+    const ListIterator iterator(QList<BlockSpec>{
+        {blocks[0], 200ms},
+        {blocks[1], 150ms},
+        {blocks[2], 100ms},
+        {blocks[3], 0ms}
+    });
+
+    const auto onSync = [lastState, count = states.size()] {
+        int next = *lastState;
+        while (next == *lastState)
+            next = QRandomGenerator::global()->bounded(count);
+        *lastState = next;
+    };
+
+    const auto onTimeoutSetup = [iterator](std::chrono::milliseconds &timeout) {
+        timeout = iterator->delay;
+    };
+
+    const auto onAnimationSetup = [iterator, lastState, states](QPropertyAnimation &anim) {
+        anim.setTargetObject(iterator->block);
+        anim.setPropertyName("pos");
+        anim.setEndValue(states[*lastState][iterator.iteration()]);
+        anim.setDuration(1000);
+        anim.setEasingCurve(QEasingCurve::OutElastic);
+    };
+
     const Group choreography {
         lastState,
         Forever {
             timeoutTask(1250ms, DoneResult::Success),
-            QSyncTask([lastState, count = states.size()] {
-                int next = *lastState;
-                while (next == *lastState)
-                    next = QRandomGenerator::global()->bounded(count);
-                *lastState = next;
-            }),
-            Group {
+            QSyncTask(onSync),
+            For (iterator) >> Do {
                 parallel,
-                moveWithDelay(blocks[0], lastState, states, 0, 200ms),
-                moveWithDelay(blocks[1], lastState, states, 1, 150ms),
-                moveWithDelay(blocks[2], lastState, states, 2, 100ms),
-                moveWithDelay(blocks[3], lastState, states, 3, 0ms)
+                Group {
+                    QTimeoutTask(onTimeoutSetup, DoneResult::Success),
+                    PropertyAnimationTask(onAnimationSetup)
+                }
             }
         }
     };
