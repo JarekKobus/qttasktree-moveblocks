@@ -10,7 +10,7 @@ Instead of constructing an imperative graph of states, events, and custom transi
 
 ## Key Differences vs. QStateMachine
 
-- **Code footprint:** ~85 lines of clean C++ (more than 2x shorter than the state-machine version).
+- **Code footprint:** 105 lines of clean C++ vs. 199 lines in the `QStateMachine` version (nearly 2x shorter).
 - **Zero routing boilerplate:** Replaces custom event/transition subclasses with a plain `Storage<int>` index updated in `QSyncTask`.
 - **Declarative concurrency:** Replaces nested `QParallelAnimationGroup` and `QSequentialAnimationGroup` trees with `For (iterator) >> Do { parallel, ... }`.
 - **Reusable task adapter:** Wraps `QPropertyAnimation` into a `PropertyAnimationTask` via an 8-line `PropertyAnimationTaskAdapter`.

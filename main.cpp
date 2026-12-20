@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Jarek Kobus
+
 #include <QApplication>
 #include <QGraphicsObject>
 #include <QGraphicsScene>
