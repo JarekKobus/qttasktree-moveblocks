@@ -1,61 +1,51 @@
-# QtTaskTree Move Blocks Example
+# QtTaskTree Move Blocks
 
-A declarative reimplementation of the classic Qt State Machine [Move Blocks Example](https://doc.qt.io/qt-6/qtstatemachine-moveblocks-example.html) using the **QtTaskTree** module (introduced in Qt 6.11).
+A concise, declarative C++20 implementation of the classic [Move Blocks](https://qt.io) animation demo, built with **QtTaskTree** (Qt 6.11+) instead of `QStateMachine`.
 
 ## Overview
 
-In the original Qt State Machine example, four blue squares smoothly animate across a scene between seven predefined layouts in a random, non-repeating sequence with staggered start delays (`200ms`, `150ms`, `100ms`, `0ms`).
+Four blocks animate smoothly across a 2D scene between seven predefined layouts in a random, non-repeating sequence with staggered start offsets (`200ms`, `150ms`, `100ms`, `0ms`).
 
-This repository demonstrates how replacing an imperative state graph with a declarative task tree eliminates boilerplate classes and expresses the temporal choreography directly in the code structure.
+Instead of constructing an imperative graph of states, events, and custom transition classes, the temporal choreography is expressed directly as a readable task tree.
 
-## Comparison: `QStateMachine` vs `QtTaskTree`
+## Key Differences vs. QStateMachine
 
-| Aspect | Original (`QStateMachine`) | This Example (`QtTaskTree`) |
-| :--- | :--- | :--- |
-| **Code Size (excluding comments)** | ~190 lines | **~95 lines (~2x shorter)** |
-| **Helper Classes** | 4 (`StateSwitchEvent`, `StateSwitchTransition`, `StateSwitcher`, `QGraphicsRectWidget`) | 2 (`AnimationAdapter`, `BlockItem`) |
-| **State Management** | 7 `QState` objects + `QStateMachine` + `QTimer` | Plain `std::array` table (`states`) + `Storage<int>` |
-| **Staggered Timing** | `QParallelAnimationGroup` + 3x `QSequentialAnimationGroup` + `addPause()` | `Group { parallel, moveWithDelay(...) }` |
-| **Random Non-Repeating Routing** | Custom `StateSwitcher::onEntry()` + `postEvent()` + `StateSwitchTransition::eventTest()` | 5-line `QSyncTask` updating `Storage<int>` |
+- **Code footprint:** ~85 lines of clean C++ (more than 2x shorter than the state-machine version).
+- **Zero routing boilerplate:** Replaces custom event/transition subclasses with a plain `Storage<int>` index updated in `QSyncTask`.
+- **Declarative concurrency:** Replaces nested `QParallelAnimationGroup` and `QSequentialAnimationGroup` trees with `For (iterator) >> Do { parallel, ... }`.
+- **Reusable task adapter:** Wraps `QPropertyAnimation` into a `PropertyAnimationTask` via an 8-line `PropertyAnimationTaskAdapter`.
 
-## How It Works
+## Choreography Structure
 
-The entire animation loop is described as a single declarative recipe:
+Separating task setup handlers (`onSync`, `onTimeoutSetup`, `onAnimationSetup`) from the tree definition keeps the execution flow self-documenting:
 
 ```cpp
 const Group choreography {
     lastState,
     Forever {
         timeoutTask(1250ms, DoneResult::Success),
-        QSyncTask([lastState, count = states.size()] {
-            int next = *lastState;
-            while (next == *lastState)
-                next = QRandomGenerator::global()->bounded(count);
-            *lastState = next;
-        }),
-        Group {
+        QSyncTask(onSync),
+        For (iterator) >> Do {
             parallel,
-            moveWithDelay(blocks[0], lastState, states, 0, 200ms),
-            moveWithDelay(blocks[1], lastState, states, 1, 150ms),
-            moveWithDelay(blocks[2], lastState, states, 2, 100ms),
-            moveWithDelay(blocks[3], lastState, states, 3, 0ms)
+            Group {
+                QTimeoutTask(onTimeoutSetup, DoneResult::Success),
+                PropertyAnimationTask(onAnimationSetup)
+            }
         }
     }
 };
 ```
 
-A lightweight 8-line `AnimationAdapter` wraps `QPropertyAnimation` into a `QCustomTask`, allowing animations to compose naturally with `timeoutTask()` and `parallel` groups.
-
 ## Requirements
 
-- **Qt 6.11** or newer (with `Qt6::Widgets` and `Qt6::TaskTree`)
+- **Qt 6.11** or newer (`Qt6::Widgets`, `Qt6::TaskTree`)
 - **CMake 3.16** or newer
-- **C++20** compatible compiler
+- **C++20** compiler
 
-## Building and Running
+## Build & Run
 
 ```bash
-cmake -B build -DCMAKE_PREFIX_PATH=/path/to/Qt/6.11.0/gcc_64
+qt-cmake -S . -B build
 cmake --build build
 ./build/qttasktree-moveblocks
 ```
