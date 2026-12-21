@@ -79,7 +79,7 @@ int main(int argc, char *argv[])
         {blocks[3], 0ms}
     });
 
-    const auto onSync = [lastState, count = states.size()] {
+    const auto selectRandomState = [lastState, count = states.size()] {
         int next = *lastState;
         while (next == *lastState)
             next = QRandomGenerator::global()->bounded(count);
@@ -102,7 +102,7 @@ int main(int argc, char *argv[])
         lastState,
         Forever {
             timeoutTask(1250ms, DoneResult::Success),
-            QSyncTask(onSync),
+            QSyncTask(selectRandomState),
             For (iterator) >> Do {
                 parallel,
                 Group {
