@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Jarek Kobus
+// Copyright (C) 2027 Jarek Kobus
 
 #include <QApplication>
 #include <QGraphicsObject>
@@ -28,19 +28,12 @@ using PropertyAnimationTask = QCustomTask<QPropertyAnimation, PropertyAnimationT
 
 class BlockItem : public QGraphicsObject
 {
-    Q_OBJECT
 public:
     BlockItem(QGraphicsItem *parent = nullptr) : QGraphicsObject(parent) {}
     QRectF boundingRect() const override { return {0, 0, 50, 50}; }
     void paint(QPainter *p, const QStyleOptionGraphicsItem *, QWidget *) override {
-        p->fillRect(boundingRect(), Qt::blue);
+        p->fillRect(boundingRect(), QColor(0x3B, 0x9A, 0xE1));
     }
-};
-
-struct BlockSpec
-{
-    BlockItem *block;
-    std::chrono::milliseconds delay;
 };
 
 int main(int argc, char *argv[])
@@ -49,13 +42,6 @@ int main(int argc, char *argv[])
 
     QGraphicsScene scene(0, 0, 300, 300);
     scene.setBackgroundBrush(Qt::black);
-
-    std::array<BlockItem *, 4> blocks;
-    for (int i = 0; i < 4; ++i) {
-        blocks[i] = new BlockItem;
-        blocks[i]->setZValue(i);
-        scene.addItem(blocks[i]);
-    }
 
     const QList<std::array<QPointF, 4>> states = {
         {QPointF{100, 0},   {150, 0},   {200, 0},   {250, 0}},
@@ -67,17 +53,15 @@ int main(int argc, char *argv[])
         {QPointF{0, 0},     {250, 0},   {0, 250},   {250, 250}}
     };
 
-    for (int i = 0; i < 4; ++i)
+    std::array<BlockItem *, 4> blocks;
+    for (int i = 0; i < 4; ++i) {
+        blocks[i] = new BlockItem;
+        blocks[i]->setZValue(i);
         blocks[i]->setPos(states[0][i]);
+        scene.addItem(blocks[i]);
+    }
 
     Storage<int> lastState;
-
-    const ListIterator iterator(QList<BlockSpec>{
-        {blocks[0], 200ms},
-        {blocks[1], 150ms},
-        {blocks[2], 100ms},
-        {blocks[3], 0ms}
-    });
 
     const auto selectRandomState = [lastState, count = states.size()] {
         int next = *lastState;
@@ -86,16 +70,18 @@ int main(int argc, char *argv[])
         *lastState = next;
     };
 
-    const auto onTimeoutSetup = [iterator](std::chrono::milliseconds &timeout) {
-        timeout = iterator->delay;
-    };
-
-    const auto onAnimationSetup = [iterator, lastState, states](QPropertyAnimation &anim) {
-        anim.setTargetObject(iterator->block);
-        anim.setPropertyName("pos");
-        anim.setEndValue(states[*lastState][iterator.iteration()]);
-        anim.setDuration(1000);
-        anim.setEasingCurve(QEasingCurve::OutElastic);
+    const auto animateBlockTask = [&blocks, lastState, &states](int index, std::chrono::milliseconds delay) {
+        const auto onAnimationSetup = [block = blocks[index], index, lastState, &states](QPropertyAnimation &anim) {
+            anim.setTargetObject(block);
+            anim.setPropertyName("pos");
+            anim.setEndValue(states[*lastState][index]);
+            anim.setDuration(1000);
+            anim.setEasingCurve(QEasingCurve::OutElastic);
+        };
+        return Group {
+            timeoutTask(delay, DoneResult::Success),
+            PropertyAnimationTask(onAnimationSetup)
+        };
     };
 
     const Group choreography {
@@ -103,12 +89,12 @@ int main(int argc, char *argv[])
         Forever {
             timeoutTask(1250ms, DoneResult::Success),
             QSyncTask(selectRandomState),
-            For (iterator) >> Do {
+            Group {
                 parallel,
-                Group {
-                    QTimeoutTask(onTimeoutSetup, DoneResult::Success),
-                    PropertyAnimationTask(onAnimationSetup)
-                }
+                animateBlockTask(0, 200ms),
+                animateBlockTask(1, 150ms),
+                animateBlockTask(2, 100ms),
+                animateBlockTask(3, 0ms)
             }
         }
     };
@@ -123,5 +109,3 @@ int main(int argc, char *argv[])
 
     return app.exec();
 }
-
-#include "main.moc"
